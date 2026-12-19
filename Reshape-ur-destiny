@@ -1,0 +1,2189 @@
+<!DOCTYPE html>
+<html lang="en"><head><base href="https://1146562900-atari-embeds.googleusercontent.com/embeds/ce54a24f4a92db1444480df30308e955/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.en.smUXTMp7CeY.O%2Fd%3D1%2Frs%3DAHpOoo_-UMASGI-dbLvJPxfO6N46l3l46A%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Reshape ur Destiny — Study Accountability</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for Interactive Analytics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #eef4fb;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    .rd-card {
+      background: #ffffff;
+      border: 1px solid #dbe6f4;
+      border-radius: 1.15rem;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.05);
+    }
+    .rd-parchment {
+      background: #f7f1d9;
+      border: 1px solid #e6dcb6;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.38);
+    }
+    .score-btn {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      max-height: 36px;
+      border-radius: 0.55rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #f4f8fd;
+      border: 1px solid #dbe6f4;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .score-btn:hover { background: #e0ecfc; border-color: #93c5fd; }
+    .score-btn.active {
+      background: #2563eb;
+      border-color: #1d4ed8;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+    }
+    .chip-btn {
+      padding: 0.34rem 0.72rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: #f4f8fd;
+      border: 1px solid #dbe6f4;
+      color: #475569;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .chip-btn.active {
+      background: #2563eb;
+      border-color: #1d4ed8;
+      color: #ffffff;
+    }
+    .chip-btn.penalty.active {
+      background: #dc2626;
+      border-color: #b91c1c;
+      color: #ffffff;
+    }
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 0.45rem 0.25rem;
+      border-radius: 0.85rem;
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-btn.active {
+      background: #e8f1fd;
+      color: #2563eb;
+    }
+    .tf-btn {
+      padding: 0.32rem 0.55rem;
+      border-radius: 0.6rem;
+      font-size: 0.68rem;
+      font-weight: 800;
+      color: #475569;
+      background: #f1f6fc;
+      border: 1px solid #dbe6f4;
+      cursor: pointer;
+    }
+    .tf-btn.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    .chart-tab {
+      flex: 1;
+      padding: 0.45rem 0.4rem;
+      border-radius: 0.7rem;
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: #475569;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+    .chart-tab.active {
+      background: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.64);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 60;
+    }
+    .hidden { display: none !important; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.bottom-0{bottom:0px}.left-0{left:0px}.left-1\/2{left:50%}.left-3{left:0.75rem}.right-0{right:0px}.top-0{top:0px}.top-1\/2{top:50%}.top-16{top:4rem}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1\.5{margin-bottom:0.375rem}.ml-1{margin-left:0.25rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-1\.5{margin-top:0.375rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-11{height:2.75rem}.h-2\.5{height:0.625rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-56{height:14rem}.h-64{height:16rem}.h-9{height:2.25rem}.max-h-\[55vh\]{max-height:55vh}.w-11{width:2.75rem}.w-2\.5{width:0.625rem}.w-24{width:6rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-9{width:2.25rem}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-2xl{max-width:42rem}.max-w-md{max-width:28rem}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.-translate-y-1\/2{--tw-translate-y:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}.grid-cols-6{grid-template-columns:repeat(6, minmax(0, 1fr))}.grid-cols-10{grid-template-columns:repeat(10, minmax(0, 1fr))}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.items-baseline{align-items:baseline}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-3\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.875rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.875rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-sm{border-radius:0.125rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-0{border-width:0px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-\[\#bfdbfe\]{--tw-border-opacity:1;border-color:rgb(191 219 254 / var(--tw-border-opacity, 1))}.border-\[\#dbe6f4\]{--tw-border-opacity:1;border-color:rgb(219 230 244 / var(--tw-border-opacity, 1))}.border-\[\#e2d4ad\]{--tw-border-opacity:1;border-color:rgb(226 212 173 / var(--tw-border-opacity, 1))}.border-\[\#e3d7b2\]{--tw-border-opacity:1;border-color:rgb(227 215 178 / var(--tw-border-opacity, 1))}.border-\[\#e8f0fa\]{--tw-border-opacity:1;border-color:rgb(232 240 250 / var(--tw-border-opacity, 1))}.border-\[\#f59e0b\]\/70{border-color:rgb(245 158 11 / 0.7)}.border-\[\#fde68a\]{--tw-border-opacity:1;border-color:rgb(253 230 138 / var(--tw-border-opacity, 1))}.border-\[\#fecaca\]{--tw-border-opacity:1;border-color:rgb(254 202 202 / var(--tw-border-opacity, 1))}.border-\[\#eef4fb\]{--tw-border-opacity:1;border-color:rgb(238 244 251 / var(--tw-border-opacity, 1))}.bg-\[\#0f172a\]{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-\[\#1d4ed8\]{--tw-bg-opacity:1;background-color:rgb(29 78 216 / var(--tw-bg-opacity, 1))}.bg-\[\#2563eb\]{--tw-bg-opacity:1;background-color:rgb(37 99 235 / var(--tw-bg-opacity, 1))}.bg-\[\#60a5fa\]{--tw-bg-opacity:1;background-color:rgb(96 165 250 / var(--tw-bg-opacity, 1))}.bg-\[\#d6ccb0\]{--tw-bg-opacity:1;background-color:rgb(214 204 176 / var(--tw-bg-opacity, 1))}.bg-\[\#dc2626\]{--tw-bg-opacity:1;background-color:rgb(220 38 38 / var(--tw-bg-opacity, 1))}.bg-\[\#e8f1fd\]{--tw-bg-opacity:1;background-color:rgb(232 241 253 / var(--tw-bg-opacity, 1))}.bg-\[\#e9e0c3\]{--tw-bg-opacity:1;background-color:rgb(233 224 195 / var(--tw-bg-opacity, 1))}.bg-\[\#eef4fb\]\/95{background-color:rgb(238 244 251 / 0.95)}.bg-\[\#eef5ff\]{--tw-bg-opacity:1;background-color:rgb(238 245 255 / var(--tw-bg-opacity, 1))}.bg-\[\#efe3c2\]{--tw-bg-opacity:1;background-color:rgb(239 227 194 / var(--tw-bg-opacity, 1))}.bg-\[\#efe7c8\]{--tw-bg-opacity:1;background-color:rgb(239 231 200 / var(--tw-bg-opacity, 1))}.bg-\[\#f1f5f9\]{--tw-bg-opacity:1;background-color:rgb(241 245 249 / var(--tw-bg-opacity, 1))}.bg-\[\#f1f6fc\]{--tw-bg-opacity:1;background-color:rgb(241 246 252 / var(--tw-bg-opacity, 1))}.bg-\[\#f4f8fd\]{--tw-bg-opacity:1;background-color:rgb(244 248 253 / var(--tw-bg-opacity, 1))}.bg-\[\#fef2f2\]{--tw-bg-opacity:1;background-color:rgb(254 242 242 / var(--tw-bg-opacity, 1))}.bg-\[\#fff8eb\]{--tw-bg-opacity:1;background-color:rgb(255 248 235 / var(--tw-bg-opacity, 1))}.bg-amber-100{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.bg-amber-300{--tw-bg-opacity:1;background-color:rgb(252 211 77 / var(--tw-bg-opacity, 1))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/15{background-color:rgb(255 255 255 / 0.15)}.bg-white\/95{background-color:rgb(255 255 255 / 0.95)}.bg-\[\#eef4fb\]{--tw-bg-opacity:1;background-color:rgb(238 244 251 / var(--tw-bg-opacity, 1))}.bg-\[\#f8fafc\]{--tw-bg-opacity:1;background-color:rgb(248 250 252 / var(--tw-bg-opacity, 1))}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.from-\[\#2563eb\]{--tw-gradient-from:#2563eb var(--tw-gradient-from-position);--tw-gradient-to:rgb(37 99 235 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.to-\[\#1d4ed8\]{--tw-gradient-to:#1d4ed8 var(--tw-gradient-to-position)}.p-1{padding:0.25rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.pb-0\.5{padding-bottom:0.125rem}.pb-1{padding-bottom:0.25rem}.pb-24{padding-bottom:6rem}.pl-9{padding-left:2.25rem}.pr-1{padding-right:0.25rem}.pr-3{padding-right:0.75rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.pt-3\.5{padding-top:0.875rem}.text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.text-2xl{font-size:1.5rem;line-height:2rem}.text-3xl{font-size:1.875rem;line-height:2.25rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[9px\]{font-size:9px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-black{font-weight:900}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.leading-tight{line-height:1.25}.tracking-wider{letter-spacing:0.05em}.text-\[\#0f172a\]{--tw-text-opacity:1;color:rgb(15 23 42 / var(--tw-text-opacity, 1))}.text-\[\#1c1917\]{--tw-text-opacity:1;color:rgb(28 25 23 / var(--tw-text-opacity, 1))}.text-\[\#1d4ed8\]{--tw-text-opacity:1;color:rgb(29 78 216 / var(--tw-text-opacity, 1))}.text-\[\#1e40af\]{--tw-text-opacity:1;color:rgb(30 64 175 / var(--tw-text-opacity, 1))}.text-\[\#2563eb\]{--tw-text-opacity:1;color:rgb(37 99 235 / var(--tw-text-opacity, 1))}.text-\[\#292524\]{--tw-text-opacity:1;color:rgb(41 37 36 / var(--tw-text-opacity, 1))}.text-\[\#334155\]{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-\[\#475569\]{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-\[\#57534e\]{--tw-text-opacity:1;color:rgb(87 83 78 / var(--tw-text-opacity, 1))}.text-\[\#64748b\]{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-\[\#9a3412\]{--tw-text-opacity:1;color:rgb(154 52 18 / var(--tw-text-opacity, 1))}.text-\[\#dc2626\]{--tw-text-opacity:1;color:rgb(220 38 38 / var(--tw-text-opacity, 1))}.text-amber-700{--tw-text-opacity:1;color:rgb(180 83 9 / var(--tw-text-opacity, 1))}.text-amber-800{--tw-text-opacity:1;color:rgb(146 64 14 / var(--tw-text-opacity, 1))}.text-blue-100{--tw-text-opacity:1;color:rgb(219 234 254 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-\[\#b45309\]{--tw-text-opacity:1;color:rgb(180 83 9 / var(--tw-text-opacity, 1))}.opacity-0{opacity:0}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.outline-none{outline:2px solid transparent;outline-offset:2px}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.hover\:bg-\[\#1d4ed8\]:hover{--tw-bg-opacity:1;background-color:rgb(29 78 216 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#1e293b\]:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#b91c1c\]:hover{--tw-bg-opacity:1;background-color:rgb(185 28 28 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#dbeafe\]:hover{--tw-bg-opacity:1;background-color:rgb(219 234 254 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#dfd4b2\]:hover{--tw-bg-opacity:1;background-color:rgb(223 212 178 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#e8f1fd\]:hover{--tw-bg-opacity:1;background-color:rgb(232 241 253 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#fee2e2\]:hover{--tw-bg-opacity:1;background-color:rgb(254 226 226 / var(--tw-bg-opacity, 1))}.hover\:bg-white\/25:hover{background-color:rgb(255 255 255 / 0.25)}.hover\:bg-\[\#e0ecfc\]:hover{--tw-bg-opacity:1;background-color:rgb(224 236 252 / var(--tw-bg-opacity, 1))}.focus\:border-\[\#2563eb\]:focus{--tw-border-opacity:1;border-color:rgb(37 99 235 / var(--tw-border-opacity, 1))}.disabled\:cursor-not-allowed:disabled{cursor:not-allowed}.disabled\:opacity-35:disabled{opacity:0.35}@media (min-width: 640px){.sm\:h-72{height:18rem}.sm\:grid-cols-10{grid-template-columns:repeat(10, minmax(0, 1fr))}.sm\:text-\[11px\]{font-size:11px}.sm\:text-base{font-size:1rem;line-height:1.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}}</style></head>
+<body class="pb-24">
+
+  <!-- ==================== STICKY HEADER ==================== -->
+  <header class="sticky top-0 z-40 bg-[#eef4fb]/95 backdrop-blur-md border-b border-[#dbe6f4]">
+    <div class="max-w-2xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-[#2563eb] text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">
+          RD
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-extrabold text-[#0f172a] leading-tight truncate">Reshape ur Destiny</h1>
+          <p class="text-[10px] sm:text-[11px] font-semibold text-[#64748b] truncate">
+            4 × 3-Hr Slots • Auto <span class="text-[#dc2626] font-extrabold">-10</span> Penalty
+          </p>
+        </div>
+      </div>
+      <div id="headerIdxBadge" class="px-3 py-1.5 rounded-full bg-white border border-[#dbe6f4] text-xs font-black text-[#2563eb] shadow-xs shrink-0">IDX 1,000</div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="max-w-2xl mx-auto px-3.5 pt-3.5 space-y-3.5">
+
+    <!-- ==================== TAB 1: TODAY ==================== -->
+    <section id="tab-today" class="space-y-3.5 hidden">
+      <!-- Daily Quote Banner -->
+      <div class="rd-card p-4 bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] text-white border-0 shadow-md">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-100">Daily Warrior Command</span>
+          <button id="bannerNextQuoteBtn" type="button" class="px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white cursor-pointer">
+            Next →
+          </button>
+        </div>
+        <p id="bannerQuoteText" class="text-xs sm:text-sm font-bold leading-relaxed">"There is a time for many words, and there is also a time for sleep."</p>
+        <div id="bannerQuoteAuthor" class="text-[10px] font-semibold text-blue-100 mt-1.5">— Homer (Odyssey) • Odyssey/Greek</div>
+      </div>
+
+      <!-- Rank & Streak Shield Bar -->
+      <div class="rd-card p-3 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-2">
+          <span id="rankBadge" class="px-2.5 py-1 rounded-lg bg-[#e8f1fd] text-[#2563eb] text-[11px] font-extrabold">Beginner</span>
+          <span class="text-[11px] font-semibold text-[#475569]">
+            Streak: <strong id="streakCount" class="text-[#0f172a]">0d</strong>
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5 text-[11px] font-bold text-[#2563eb]">
+          <span>🛡</span>
+          <span id="shieldCount">0 Shields</span>
+          <span class="text-[10px] font-medium text-[#64748b]">(1 / 7 clean days)</span>
+        </div>
+      </div>
+
+      <!-- Date Navigator -->
+      <div class="rd-card p-2.5 flex items-center justify-between gap-2">
+        <button id="prevDayBtn" type="button" class="px-3 py-2 rounded-xl bg-[#f4f8fd] hover:bg-[#e8f1fd] border border-[#dbe6f4] text-xs font-extrabold text-[#0f172a] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer" disabled="">
+          ← Prev
+        </button>
+        <div class="text-center min-w-0">
+          <div id="selectedDateLabel" class="text-sm font-extrabold text-[#0f172a]">19 Dec 2026</div>
+          <div id="selectedDateSub" class="text-[10px] font-bold text-[#2563eb]">Start Day • 0/4 Logged</div>
+        </div>
+        <button id="nextDayBtn" type="button" class="px-3 py-2 rounded-xl bg-[#f4f8fd] hover:bg-[#e8f1fd] border border-[#dbe6f4] text-xs font-extrabold text-[#0f172a] cursor-pointer">
+          Next →
+        </button>
+      </div>
+
+      <!-- Day Summary Row -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rd-card p-2.5 text-center">
+          <div class="text-[10px] font-bold text-[#64748b] uppercase">Raw Score</div>
+          <div id="dayRawScore" class="text-base font-black text-[#0f172a]">0/40</div>
+        </div>
+        <div class="rd-card p-2.5 text-center">
+          <div class="text-[10px] font-bold text-[#64748b] uppercase">Penalties</div>
+          <div id="dayPenaltyScore" class="text-base font-black text-[#dc2626]">0</div>
+        </div>
+        <div class="rd-card p-2.5 text-center">
+          <div class="text-[10px] font-bold text-[#64748b] uppercase">Day Net</div>
+          <div id="dayNetScore" class="text-base font-black text-[#2563eb]">+0</div>
+        </div>
+      </div>
+
+      <!-- 4 Editable Study Slots -->
+      <div id="slotsContainer" class="space-y-3"><div class="rd-card p-3.5 space-y-2.5"><div class="flex items-start justify-between gap-2">  <div class="min-w-0">    <div class="flex items-center gap-1.5">      <h3 class="text-sm font-extrabold text-[#0f172a] truncate">Slot 1 • Morning</h3>      <button type="button" data-edit-slot="slot1" class="px-1.5 py-0.5 rounded bg-[#f1f6fc] hover:bg-[#e0ecfc] text-[10px] font-bold text-[#2563eb] cursor-pointer">Edit</button>    </div>    <div class="text-[11px] font-semibold text-[#64748b]">05:30 AM - 08:30 AM • 3 hrs</div>  </div>  <div class="shrink-0"><span class="px-2.5 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] text-[10px] font-bold">Not logged</span></div></div><div class="grid grid-cols-10 gap-1"><button type="button" data-slot="slot1" data-score="1" class="score-btn ">1</button><button type="button" data-slot="slot1" data-score="2" class="score-btn ">2</button><button type="button" data-slot="slot1" data-score="3" class="score-btn ">3</button><button type="button" data-slot="slot1" data-score="4" class="score-btn ">4</button><button type="button" data-slot="slot1" data-score="5" class="score-btn ">5</button><button type="button" data-slot="slot1" data-score="6" class="score-btn ">6</button><button type="button" data-slot="slot1" data-score="7" class="score-btn ">7</button><button type="button" data-slot="slot1" data-score="8" class="score-btn ">8</button><button type="button" data-slot="slot1" data-score="9" class="score-btn ">9</button><button type="button" data-slot="slot1" data-score="10" class="score-btn ">10</button></div><div class="flex items-center gap-1.5 overflow-x-auto pb-0.5"><button type="button" data-slot="slot1" data-tag="None" class="chip-btn active">None</button><button type="button" data-slot="slot1" data-tag="YouTube" class="chip-btn penalty ">YouTube (-3)</button><button type="button" data-slot="slot1" data-tag="Twitter/X" class="chip-btn penalty ">Twitter/X (-3)</button><button type="button" data-slot="slot1" data-tag="Overthinking" class="chip-btn penalty ">Overthinking (-3)</button></div><input type="text" data-note-slot="slot1" value="" placeholder="Quick note (e.g., 30 PYQs, chapter done)..." class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]"><div class="flex items-center justify-between gap-2 pt-1 border-t border-[#eef4fb]">  <div class="flex items-center gap-2">    <span id="timer-display-slot1" class="font-mono text-xs font-extrabold text-[#0f172a] bg-[#f4f8fd] px-2.5 py-1 rounded-lg border border-[#dbe6f4]">03:00:00</span>    <span class="text-[10px] font-semibold text-[#64748b]">3-Hr Timer</span>  </div>  <div class="flex items-center gap-1.5">    <button type="button" data-timer-toggle="slot1" class="px-3 py-1 rounded-lg bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer">Start</button>    <button type="button" data-timer-reset="slot1" class="px-2.5 py-1 rounded-lg bg-[#f1f5f9] text-[#334155] text-[11px] font-bold cursor-pointer">Reset</button>  </div></div></div><div class="rd-card p-3.5 space-y-2.5"><div class="flex items-start justify-between gap-2">  <div class="min-w-0">    <div class="flex items-center gap-1.5">      <h3 class="text-sm font-extrabold text-[#0f172a] truncate">Slot 2 • Core Study</h3>      <button type="button" data-edit-slot="slot2" class="px-1.5 py-0.5 rounded bg-[#f1f6fc] hover:bg-[#e0ecfc] text-[10px] font-bold text-[#2563eb] cursor-pointer">Edit</button>    </div>    <div class="text-[11px] font-semibold text-[#64748b]">09:00 AM - 12:00 PM • 3 hrs</div>  </div>  <div class="shrink-0"><span class="px-2.5 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] text-[10px] font-bold">Not logged</span></div></div><div class="grid grid-cols-10 gap-1"><button type="button" data-slot="slot2" data-score="1" class="score-btn ">1</button><button type="button" data-slot="slot2" data-score="2" class="score-btn ">2</button><button type="button" data-slot="slot2" data-score="3" class="score-btn ">3</button><button type="button" data-slot="slot2" data-score="4" class="score-btn ">4</button><button type="button" data-slot="slot2" data-score="5" class="score-btn ">5</button><button type="button" data-slot="slot2" data-score="6" class="score-btn ">6</button><button type="button" data-slot="slot2" data-score="7" class="score-btn ">7</button><button type="button" data-slot="slot2" data-score="8" class="score-btn ">8</button><button type="button" data-slot="slot2" data-score="9" class="score-btn ">9</button><button type="button" data-slot="slot2" data-score="10" class="score-btn ">10</button></div><div class="flex items-center gap-1.5 overflow-x-auto pb-0.5"><button type="button" data-slot="slot2" data-tag="None" class="chip-btn active">None</button><button type="button" data-slot="slot2" data-tag="YouTube" class="chip-btn penalty ">YouTube (-3)</button><button type="button" data-slot="slot2" data-tag="Twitter/X" class="chip-btn penalty ">Twitter/X (-3)</button><button type="button" data-slot="slot2" data-tag="Overthinking" class="chip-btn penalty ">Overthinking (-3)</button></div><input type="text" data-note-slot="slot2" value="" placeholder="Quick note (e.g., 30 PYQs, chapter done)..." class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]"><div class="flex items-center justify-between gap-2 pt-1 border-t border-[#eef4fb]">  <div class="flex items-center gap-2">    <span id="timer-display-slot2" class="font-mono text-xs font-extrabold text-[#0f172a] bg-[#f4f8fd] px-2.5 py-1 rounded-lg border border-[#dbe6f4]">03:00:00</span>    <span class="text-[10px] font-semibold text-[#64748b]">3-Hr Timer</span>  </div>  <div class="flex items-center gap-1.5">    <button type="button" data-timer-toggle="slot2" class="px-3 py-1 rounded-lg bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer">Start</button>    <button type="button" data-timer-reset="slot2" class="px-2.5 py-1 rounded-lg bg-[#f1f5f9] text-[#334155] text-[11px] font-bold cursor-pointer">Reset</button>  </div></div></div><div class="rd-card p-3.5 space-y-2.5"><div class="flex items-start justify-between gap-2">  <div class="min-w-0">    <div class="flex items-center gap-1.5">      <h3 class="text-sm font-extrabold text-[#0f172a] truncate">Slot 3 • Afternoon</h3>      <button type="button" data-edit-slot="slot3" class="px-1.5 py-0.5 rounded bg-[#f1f6fc] hover:bg-[#e0ecfc] text-[10px] font-bold text-[#2563eb] cursor-pointer">Edit</button>    </div>    <div class="text-[11px] font-semibold text-[#64748b]">02:00 PM - 05:00 PM • 3 hrs</div>  </div>  <div class="shrink-0"><span class="px-2.5 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] text-[10px] font-bold">Not logged</span></div></div><div class="grid grid-cols-10 gap-1"><button type="button" data-slot="slot3" data-score="1" class="score-btn ">1</button><button type="button" data-slot="slot3" data-score="2" class="score-btn ">2</button><button type="button" data-slot="slot3" data-score="3" class="score-btn ">3</button><button type="button" data-slot="slot3" data-score="4" class="score-btn ">4</button><button type="button" data-slot="slot3" data-score="5" class="score-btn ">5</button><button type="button" data-slot="slot3" data-score="6" class="score-btn ">6</button><button type="button" data-slot="slot3" data-score="7" class="score-btn ">7</button><button type="button" data-slot="slot3" data-score="8" class="score-btn ">8</button><button type="button" data-slot="slot3" data-score="9" class="score-btn ">9</button><button type="button" data-slot="slot3" data-score="10" class="score-btn ">10</button></div><div class="flex items-center gap-1.5 overflow-x-auto pb-0.5"><button type="button" data-slot="slot3" data-tag="None" class="chip-btn active">None</button><button type="button" data-slot="slot3" data-tag="YouTube" class="chip-btn penalty ">YouTube (-3)</button><button type="button" data-slot="slot3" data-tag="Twitter/X" class="chip-btn penalty ">Twitter/X (-3)</button><button type="button" data-slot="slot3" data-tag="Overthinking" class="chip-btn penalty ">Overthinking (-3)</button></div><input type="text" data-note-slot="slot3" value="" placeholder="Quick note (e.g., 30 PYQs, chapter done)..." class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]"><div class="flex items-center justify-between gap-2 pt-1 border-t border-[#eef4fb]">  <div class="flex items-center gap-2">    <span id="timer-display-slot3" class="font-mono text-xs font-extrabold text-[#0f172a] bg-[#f4f8fd] px-2.5 py-1 rounded-lg border border-[#dbe6f4]">03:00:00</span>    <span class="text-[10px] font-semibold text-[#64748b]">3-Hr Timer</span>  </div>  <div class="flex items-center gap-1.5">    <button type="button" data-timer-toggle="slot3" class="px-3 py-1 rounded-lg bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer">Start</button>    <button type="button" data-timer-reset="slot3" class="px-2.5 py-1 rounded-lg bg-[#f1f5f9] text-[#334155] text-[11px] font-bold cursor-pointer">Reset</button>  </div></div></div><div class="rd-card p-3.5 space-y-2.5"><div class="flex items-start justify-between gap-2">  <div class="min-w-0">    <div class="flex items-center gap-1.5">      <h3 class="text-sm font-extrabold text-[#0f172a] truncate">Slot 4 • Evening Rev</h3>      <button type="button" data-edit-slot="slot4" class="px-1.5 py-0.5 rounded bg-[#f1f6fc] hover:bg-[#e0ecfc] text-[10px] font-bold text-[#2563eb] cursor-pointer">Edit</button>    </div>    <div class="text-[11px] font-semibold text-[#64748b]">06:00 PM - 09:00 PM • 3 hrs</div>  </div>  <div class="shrink-0"><span class="px-2.5 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] text-[10px] font-bold">Not logged</span></div></div><div class="grid grid-cols-10 gap-1"><button type="button" data-slot="slot4" data-score="1" class="score-btn ">1</button><button type="button" data-slot="slot4" data-score="2" class="score-btn ">2</button><button type="button" data-slot="slot4" data-score="3" class="score-btn ">3</button><button type="button" data-slot="slot4" data-score="4" class="score-btn ">4</button><button type="button" data-slot="slot4" data-score="5" class="score-btn ">5</button><button type="button" data-slot="slot4" data-score="6" class="score-btn ">6</button><button type="button" data-slot="slot4" data-score="7" class="score-btn ">7</button><button type="button" data-slot="slot4" data-score="8" class="score-btn ">8</button><button type="button" data-slot="slot4" data-score="9" class="score-btn ">9</button><button type="button" data-slot="slot4" data-score="10" class="score-btn ">10</button></div><div class="flex items-center gap-1.5 overflow-x-auto pb-0.5"><button type="button" data-slot="slot4" data-tag="None" class="chip-btn active">None</button><button type="button" data-slot="slot4" data-tag="YouTube" class="chip-btn penalty ">YouTube (-3)</button><button type="button" data-slot="slot4" data-tag="Twitter/X" class="chip-btn penalty ">Twitter/X (-3)</button><button type="button" data-slot="slot4" data-tag="Overthinking" class="chip-btn penalty ">Overthinking (-3)</button></div><input type="text" data-note-slot="slot4" value="" placeholder="Quick note (e.g., 30 PYQs, chapter done)..." class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]"><div class="flex items-center justify-between gap-2 pt-1 border-t border-[#eef4fb]">  <div class="flex items-center gap-2">    <span id="timer-display-slot4" class="font-mono text-xs font-extrabold text-[#0f172a] bg-[#f4f8fd] px-2.5 py-1 rounded-lg border border-[#dbe6f4]">03:00:00</span>    <span class="text-[10px] font-semibold text-[#64748b]">3-Hr Timer</span>  </div>  <div class="flex items-center gap-1.5">    <button type="button" data-timer-toggle="slot4" class="px-3 py-1 rounded-lg bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer">Start</button>    <button type="button" data-timer-reset="slot4" class="px-2.5 py-1 rounded-lg bg-[#f1f5f9] text-[#334155] text-[11px] font-bold cursor-pointer">Reset</button>  </div></div></div></div>
+    </section>
+
+    <!-- ==================== TAB 2: INDEX ==================== -->
+    <section id="tab-index" class="hidden space-y-3.5">
+      <!-- Index Summary Card -->
+      <div class="rd-card p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">Reshape ur Destiny</span>
+              <span class="px-2 py-0.5 rounded bg-[#f1f6fc] border border-[#dbe6f4] text-[9px] font-extrabold text-[#475569]">BASE 1000</span>
+            </div>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="statIndexValue" class="text-3xl font-black text-[#0f172a]">1,000</span>
+              <span id="statIndexDelta" class="text-xs font-extrabold text-[#2563eb]">+0 (+0.00%)</span>
+            </div>
+          </div>
+          <span id="statTrendPill" class="px-2.5 py-1 rounded-full bg-[#e8f1fd] text-[#2563eb] text-[10px] font-black uppercase tracking-wider">
+            BULLISH
+          </span>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2 pt-2 border-t border-[#e8f0fa]">
+          <div class="text-center">
+            <div class="text-[10px] font-bold text-[#64748b]">Best (ATH)</div>
+            <div id="statATH" class="text-xs sm:text-sm font-black text-[#2563eb]">1,000</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[10px] font-bold text-[#64748b]">Lowest (ATL)</div>
+            <div id="statATL" class="text-xs sm:text-sm font-black text-[#dc2626]">1,000</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[10px] font-bold text-[#64748b]">Max Drop</div>
+            <div id="statMaxDD" class="text-xs sm:text-sm font-black text-[#dc2626]">-0</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[10px] font-bold text-[#64748b]">7-Day Avg</div>
+            <div id="stat7DMA" class="text-xs sm:text-sm font-black text-[#0f172a]">1,000</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chart Selector & Timeframes -->
+      <div class="rd-card p-3 space-y-2.5">
+        <div class="flex items-center gap-1.5 bg-[#f1f6fc] p-1 rounded-xl border border-[#dbe6f4]">
+          <button type="button" data-chart-mode="index" class="chart-tab active">Index (Cumul.)</button>
+          <button type="button" data-chart-mode="daily" class="chart-tab">Daily Net</button>
+          <button type="button" data-chart-mode="slots" class="chart-tab">Slot Avg</button>
+        </div>
+
+        <div class="flex items-center justify-between gap-1 overflow-x-auto pb-0.5">
+          <button type="button" data-tf="7D" class="tf-btn">7D</button>
+          <button type="button" data-tf="1M" class="tf-btn">1M</button>
+          <button type="button" data-tf="3M" class="tf-btn">3M</button>
+          <button type="button" data-tf="6M" class="tf-btn">6M</button>
+          <button type="button" data-tf="1Y" class="tf-btn">1Y</button>
+          <button type="button" data-tf="2Y" class="tf-btn active">2Y Proj</button>
+          <button type="button" data-tf="ALL" class="tf-btn">ALL</button>
+        </div>
+      </div>
+
+      <!-- Main Chart Card -->
+      <div class="rd-card p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h2 id="chartCardTitle" class="text-xs sm:text-sm font-extrabold text-[#0f172a]">2-Year Forecast (730 Days)</h2>
+          <div id="chartLegendPills" class="flex items-center gap-1.5 text-[10px] font-bold">
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Current Pace</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb]">8/10 Target</span>
+          </div>
+        </div>
+
+        <div class="relative w-full h-64 sm:h-72">
+          <canvas id="mainChart"></canvas>
+        </div>
+
+        <div id="forecastSummaryGrid" class="grid grid-cols-2 gap-2.5 pt-1">
+          <div class="p-3 rounded-xl bg-[#fff8eb] border border-[#fde68a]">
+            <div class="text-[10px] font-bold text-amber-800">In 2 Yrs (Current Pace)</div>
+            <div id="projCurrentVal" class="text-lg font-black text-amber-700 mt-0.5">1,000</div>
+            <div id="projCurrentPace" class="text-[10px] font-semibold text-amber-800">Pace: +0.0/day</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#eef5ff] border border-[#bfdbfe]">
+            <div class="text-[10px] font-bold text-[#1d4ed8]">In 2 Yrs (8/10 Target)</div>
+            <div id="projTargetVal" class="text-lg font-black text-[#2563eb] mt-0.5">24,360</div>
+            <div class="text-[10px] font-semibold text-[#1e40af]">Target: +32/day (fixed)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 30-Day Heatmap Calendar -->
+      <div class="rd-card p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="text-xs sm:text-sm font-extrabold text-[#0f172a]">30-Day Consistency Heatmap</h3>
+          <div class="flex items-center gap-1 text-[9px] font-bold text-[#64748b]">
+            <span class="w-2.5 h-2.5 rounded-sm bg-[#dc2626] inline-block"></span> Skip
+            <span class="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block ml-1"></span> Low
+            <span class="w-2.5 h-2.5 rounded-sm bg-[#60a5fa] inline-block ml-1"></span> Good
+            <span class="w-2.5 h-2.5 rounded-sm bg-[#1d4ed8] inline-block ml-1"></span> 32+
+          </div>
+        </div>
+        <div id="heatmapGrid" class="grid grid-cols-6 sm:grid-cols-10 gap-1.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: QUOTES ==================== -->
+    <section id="tab-quotes" class="hidden space-y-3.5">
+      <div class="rd-card p-3.5 space-y-3">
+        <!-- Search bar -->
+        <div class="relative">
+          <svg class="w-4 h-4 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"></path>
+          </svg>
+          <input id="quoteSearchInput" type="text" placeholder="Search author (Napoleon, Odysseus, Gita, Marcus...)" class="w-full rounded-full bg-[#f4f8fd] border border-[#f59e0b]/70 pl-9 pr-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]">
+        </div>
+
+        <!-- Category Chips -->
+        <div id="quoteCategoryChips" class="flex items-center gap-1.5 overflow-x-auto pb-1"><button type="button" data-qcat="All" class="chip-btn active">All</button><button type="button" data-qcat="Odyssey/Greek" class="chip-btn ">Odyssey/Greek</button><button type="button" data-qcat="Napoleon/Strategy" class="chip-btn ">Napoleon/Strategy</button><button type="button" data-qcat="Stoics" class="chip-btn ">Stoics</button><button type="button" data-qcat="Indian Wisdom" class="chip-btn ">Indian Wisdom</button><button type="button" data-qcat="Discipline" class="chip-btn ">Discipline</button><button type="button" data-qcat="★ Saved" class="chip-btn ">★ Saved</button></div>
+
+        <!-- Count & Random -->
+        <div class="flex items-center justify-between gap-2">
+          <span id="quotesFilteredCount" class="text-[11px] font-bold text-[#64748b]">Showing 56 of 56 quotes</span>
+          <button id="randomQuoteBtn" type="button" class="px-2.5 py-1 rounded-full bg-[#e8f1fd] hover:bg-[#dbeafe] text-[#2563eb] text-[10px] font-extrabold cursor-pointer">
+            Random Quote
+          </button>
+        </div>
+
+        <!-- Add Custom Quote -->
+        <div class="flex gap-2 pt-2 border-t border-[#e8f0fa]">
+          <input id="customQuoteInput" type="text" placeholder="Add your own quote..." class="flex-1 rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]">
+          <input id="customAuthorInput" type="text" placeholder="Author" class="w-24 rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-2.5 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]">
+          <button id="addQuoteBtn" type="button" class="px-3.5 py-2 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-extrabold cursor-pointer shrink-0">Add</button>
+        </div>
+      </div>
+
+      <!-- Quotes List -->
+      <div id="quotesList" class="space-y-2.5"><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“There is a time for many words, and there is also a time for sleep.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Homer (Odyssey)</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q1" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Endure, my heart; you have endured worse than this.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Odysseus</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q2" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Command yourself before you dare to command the ranks.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Agamemnon (Iliad)</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q3" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“No man will hurry me to my fate against my destiny.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Hector (Iliad)</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q4" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“He who sweats more in training bleeds less in war.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Leonidas of Sparta</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q5" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“There is nothing impossible to him who will try.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Alexander the Great</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q6" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Character is destiny.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Heraclitus</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q7" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The unexamined life is not worth living.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Socrates</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q8" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The first and greatest victory is to conquer yourself.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Plato</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q9" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Excellence is never an accident; it is a habit.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Aristotle</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q10" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Knowing yourself is the beginning of all wisdom.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Aristotle</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q11" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“We are what we repeatedly do. Excellence, then, is not an act, but a habit.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Will Durant</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Odyssey/Greek</span>  </div></div><button type="button" data-bookmark="q12" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Victory belongs to the most persevering.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Napoleon Bonaparte</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q13" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Impossible is a word to be found only in the dictionary of fools.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Napoleon Bonaparte</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q14" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Take time to deliberate, but when the time for action arrives, stop thinking and go in.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Napoleon Bonaparte</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q15" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Courage isn't having the strength to go on—it is going on when you don't have strength.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Napoleon Bonaparte</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q16" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Victorious warriors win first and then go to war, while defeated warriors go to war first and then seek to win.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Sun Tzu</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q17" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“In the midst of chaos, there is also opportunity.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Sun Tzu</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q18" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Know thy self, know thy enemy. A thousand battles, a thousand victories.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Sun Tzu</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q19" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“There is nothing outside of yourself that can ever enable you to get better.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Miyamoto Musashi</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q20" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Think lightly of yourself and deeply of the world.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Miyamoto Musashi</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q21" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Give me six hours to chop down a tree and I will spend the first four sharpening the axe.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Abraham Lincoln</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q22" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The best way to predict the future is to create it.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Peter Drucker</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Napoleon/Strategy</span>  </div></div><button type="button" data-bookmark="q23" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“You have power over your mind—not outside events. Realize this, and you will find strength.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Marcus Aurelius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q24" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The impediment to action advances action. What stands in the way becomes the way.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Marcus Aurelius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q25" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Waste no more time arguing about what a good man should be. Be one.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Marcus Aurelius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q26" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The happiness of your life depends upon the quality of your thoughts.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Marcus Aurelius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q27" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“If it is not right, do not do it; if it is not true, do not say it.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Marcus Aurelius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q28" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“We suffer more often in imagination than in reality.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Seneca</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q29" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Luck is what happens when preparation meets opportunity.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Seneca</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q30" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Difficulties strengthen the mind, as labor does the body.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Seneca</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q31" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“It is not that we have a short time to live, but that we waste a lot of it.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Seneca</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q32" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Begin at once to live, and count each separate day as a separate life.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Seneca</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q33" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“First say to yourself what you would be; and then do what you have to do.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Epictetus</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q34" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“How long are you going to wait before you demand the best for yourself?”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Epictetus</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q35" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“No man is free who is not master of himself.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Epictetus</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q36" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Circumstances don't make the man, they only reveal him to himself.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Epictetus</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Stoics</span>  </div></div><button type="button" data-bookmark="q37" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“You have the right to work, but never to the fruit of work.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Bhagavad Gita</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q38" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The mind acts like an enemy for those who do not control it.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Bhagavad Gita</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q39" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Man is made by his belief. As he believes, so he is.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Bhagavad Gita</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q40" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Arise, awake, and stop not until the goal is reached.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Swami Vivekananda</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q41" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Take up one idea. Make that one idea your life—think of it, dream of it, live on that idea.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Swami Vivekananda</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q42" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“All power is within you; you can do anything and everything.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Swami Vivekananda</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q43" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Once you start working on something, don't be afraid of failure and don't abandon it.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Chanakya</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q44" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Education is the best friend. An educated person is respected everywhere.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Chanakya</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q45" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“As soon as the fear approaches near, attack and destroy it.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Chanakya</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Indian Wisdom</span>  </div></div><button type="button" data-bookmark="q46" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Discipline is the bridge between goals and accomplishment.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Jim Rohn</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q47" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“The secret of getting ahead is getting started.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Mark Twain</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q48" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Action is the foundational key to all success.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Pablo Picasso</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q49" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Do what you can, with what you have, where you are.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Theodore Roosevelt</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q50" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Nothing in the world can take the place of persistence.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Calvin Coolidge</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q51" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“I am the master of my fate, I am the captain of my soul.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— William Ernest Henley</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q52" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Energy and persistence conquer all things.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Benjamin Franklin</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q53" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“It does not matter how slowly you go as long as you do not stop.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Confucius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q54" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“He who conquers himself is the mightiest warrior.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Confucius</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q55" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div><div class="rd-card p-3.5 flex items-start justify-between gap-3"><div class="space-y-2 min-w-0">  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">“Fall seven times and stand up eight.”</p>  <div class="flex items-center gap-2 flex-wrap">    <span class="text-[11px] font-extrabold text-[#b45309]">— Japanese Proverb</span>    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">Discipline</span>  </div></div><button type="button" data-bookmark="q56" class="w-9 h-9 rounded-full border bg-[#f8fafc] border-[#dbe6f4] text-[#64748b] flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">☆</button></div></div>
+    </section>
+
+    <!-- ==================== TAB 4: HISTORY ==================== -->
+    <section id="tab-history" class="space-y-3.5">
+      <div class="rd-card p-3.5 space-y-2.5">
+        <h3 class="text-sm font-extrabold text-[#0f172a]">Data Management</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="loadDemoBtn" type="button" class="px-3 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-extrabold cursor-pointer">
+            Load Demo Data (30 Days)
+          </button>
+          <button id="exportJsonBtn" type="button" class="px-3 py-2.5 rounded-xl bg-[#f4f8fd] hover:bg-[#e8f1fd] border border-[#dbe6f4] text-[#0f172a] text-xs font-extrabold cursor-pointer">
+            Export JSON Backup
+          </button>
+          <label class="px-3 py-2.5 rounded-xl bg-[#f4f8fd] hover:bg-[#e8f1fd] border border-[#dbe6f4] text-[#0f172a] text-xs font-extrabold cursor-pointer text-center">
+            Import JSON Restore
+            <input id="importJsonInput" type="file" accept="application/json" class="hidden">
+          </label>
+          <button id="copyCodeBtn" type="button" class="px-3 py-2.5 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs font-extrabold cursor-pointer">
+            Copy App Code (Backup HTML)
+          </button>
+        </div>
+        <div class="pt-2 border-t border-[#e8f0fa]">
+          <button id="openResetBtn" type="button" class="w-full px-3 py-2.5 rounded-xl bg-[#fef2f2] hover:bg-[#fee2e2] border border-[#fecaca] text-[#dc2626] text-xs font-extrabold cursor-pointer">
+            Reset All Data
+          </button>
+        </div>
+      </div>
+
+      <div class="rd-card p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-extrabold text-[#0f172a]">Chronological History</h3>
+          <span id="historyCountBadge" class="text-[11px] font-bold text-[#64748b]">1 days</span>
+        </div>
+        <div id="historyList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1"><button type="button" data-jump-date="2026-12-19" class="w-full text-left p-3 rounded-xl bg-[#f4f8fd] hover:bg-[#e8f1fd] border border-[#dbe6f4] flex items-center justify-between gap-2 cursor-pointer"><div>  <div class="text-xs font-extrabold text-[#0f172a]">19 Dec 2026</div>  <div class="flex items-center gap-1.5 mt-1"><span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb] text-[10px] font-bold">0/4 Slots</span>  </div></div><div class="text-right">  <div class="text-sm font-black text-[#2563eb]">+0</div>  <div class="text-[10px] font-semibold text-[#64748b]">IDX 1,000</div></div></button></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== FIXED BOTTOM NAVIGATION ==================== -->
+  <nav class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#dbe6f4]">
+    <div class="max-w-2xl mx-auto px-2 py-1.5 grid grid-cols-4 gap-1">
+      <button type="button" data-nav="today" class="nav-btn">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path></svg>
+        <span>Today</span>
+      </button>
+      <button type="button" data-nav="index" class="nav-btn">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M14 7h7v7"></path></svg>
+        <span>Index</span>
+      </button>
+      <button type="button" data-nav="quotes" class="nav-btn">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+        <span>Quotes</span>
+      </button>
+      <button type="button" data-nav="history" class="nav-btn active">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        <span>History</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== 3-STEP REALITY CHECK RESET MODAL (WARM PARCHMENT) ==================== -->
+  <div id="realityModal" class="modal-backdrop hidden">
+    <div class="rd-parchment w-full max-w-sm rounded-3xl p-5 text-center space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="realityBadge" class="px-3 py-1 rounded-full bg-[#efe3c2] text-[#9a3412] text-[10px] font-black tracking-wider uppercase">
+          REALITY CHECK 1/3 • YOUR WIFE
+        </span>
+        <div id="realityDots" class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#dc2626]"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#d6ccb0]"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#d6ccb0]"></span>
+        </div>
+      </div>
+
+      <div class="w-11 h-11 mx-auto rounded-2xl bg-[#efe3c2] border border-[#e2d4ad] flex items-center justify-center text-[#dc2626] font-black text-2xl">
+        !
+      </div>
+
+      <h3 id="realityTitle" class="text-lg font-black text-[#1c1917]">Your Future With Your Wife</h3>
+
+      <div class="rounded-2xl bg-[#efe7c8] border border-[#e3d7b2] p-4">
+        <p id="realityBody" class="text-sm font-bold text-[#9a3412] leading-relaxed"></p>
+      </div>
+
+      <p id="realitySub" class="text-[11px] font-semibold text-[#57534e] leading-snug"></p>
+
+      <div class="space-y-2 pt-1">
+        <button id="realityProceedBtn" type="button" class="w-full py-3 rounded-2xl bg-[#dc2626] hover:bg-[#b91c1c] text-white text-xs sm:text-sm font-extrabold shadow-md cursor-pointer">
+          OK (1/3) — Next Reality Check
+        </button>
+        <button id="realityCancelBtn" type="button" class="w-full py-2.5 rounded-2xl bg-[#e9e0c3] hover:bg-[#dfd4b2] text-[#292524] text-xs font-extrabold cursor-pointer">
+          Stop &amp; Go Back (Save My Data)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== EDIT SLOT MODAL ==================== -->
+  <div id="editSlotModal" class="modal-backdrop hidden">
+    <div class="rd-card w-full max-w-sm p-5 space-y-3.5">
+      <h3 class="text-base font-extrabold text-[#0f172a]">Edit Study Slot</h3>
+      <div class="space-y-1.5">
+        <label class="block text-[11px] font-bold text-[#64748b] uppercase">Slot Name</label>
+        <input id="editSlotNameInput" type="text" class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-sm font-semibold outline-none focus:border-[#2563eb]">
+      </div>
+      <div class="space-y-1.5">
+        <label class="block text-[11px] font-bold text-[#64748b] uppercase">Time Range</label>
+        <input id="editSlotTimeInput" type="text" class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-sm font-semibold outline-none focus:border-[#2563eb]">
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button id="cancelEditSlotBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-[#f1f5f9] text-[#334155] text-xs font-extrabold cursor-pointer">Cancel</button>
+        <button id="saveEditSlotBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-[#2563eb] text-white text-xs font-extrabold cursor-pointer">Save Slot</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== COPY APP CODE FALLBACK MODAL ==================== -->
+  <div id="copyCodeModal" class="modal-backdrop hidden">
+    <div class="rd-card w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-extrabold text-[#0f172a]">Backup Full HTML Code</h3>
+        <button id="closeCopyCodeBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#f1f5f9] text-xs font-bold text-[#334155] cursor-pointer">Close</button>
+      </div>
+      <textarea id="copyCodeTextarea" readonly="" class="w-full h-56 rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] p-2.5 text-[10px] font-mono outline-none"></textarea>
+      <button id="selectCopyCodeBtn" type="button" class="w-full py-2.5 rounded-xl bg-[#2563eb] text-white text-xs font-extrabold cursor-pointer">
+        Select All &amp; Copy Code
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Message -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#0f172a] text-white text-xs font-bold shadow-lg opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var STORAGE_KEY = 'reshape_ur_destiny_v3';
+      var LOCKED_START_DATE = '2026-12-19';
+      var BASE_INDEX = 1000;
+      var IDEAL_DAILY_PACE = 32; // Fixed 8/10 target -> 1000 + 32*730 = 24,360
+      var PROJ_DAYS = 730;
+      var PENALTY_TAGS = ['YouTube', 'Twitter/X', 'Overthinking'];
+      var ALL_TAGS = ['None', 'YouTube', 'Twitter/X', 'Overthinking'];
+
+      var DEFAULT_SLOTS = [
+        { id: 'slot1', name: 'Slot 1 • Morning', time: '05:30 AM - 08:30 AM • 3 hrs' },
+        { id: 'slot2', name: 'Slot 2 • Core Study', time: '09:00 AM - 12:00 PM • 3 hrs' },
+        { id: 'slot3', name: 'Slot 3 • Afternoon', time: '02:00 PM - 05:00 PM • 3 hrs' },
+        { id: 'slot4', name: 'Slot 4 • Evening Rev', time: '06:00 PM - 09:00 PM • 3 hrs' }
+      ];
+
+      var QUOTE_CATEGORIES = ['All', 'Odyssey/Greek', 'Napoleon/Strategy', 'Stoics', 'Indian Wisdom', 'Discipline', '★ Saved'];
+
+      /* ================= AUTHENTIC CLASSIC & PUBLIC-DOMAIN QUOTES ================= */
+      var DEFAULT_QUOTES = [
+        // Odyssey / Greek
+        { id: 'q1', text: "There is a time for many words, and there is also a time for sleep.", author: "Homer (Odyssey)", category: "Odyssey/Greek" },
+        { id: 'q2', text: "Endure, my heart; you have endured worse than this.", author: "Odysseus", category: "Odyssey/Greek" },
+        { id: 'q3', text: "Command yourself before you dare to command the ranks.", author: "Agamemnon (Iliad)", category: "Odyssey/Greek" },
+        { id: 'q4', text: "No man will hurry me to my fate against my destiny.", author: "Hector (Iliad)", category: "Odyssey/Greek" },
+        { id: 'q5', text: "He who sweats more in training bleeds less in war.", author: "Leonidas of Sparta", category: "Odyssey/Greek" },
+        { id: 'q6', text: "There is nothing impossible to him who will try.", author: "Alexander the Great", category: "Odyssey/Greek" },
+        { id: 'q7', text: "Character is destiny.", author: "Heraclitus", category: "Odyssey/Greek" },
+        { id: 'q8', text: "The unexamined life is not worth living.", author: "Socrates", category: "Odyssey/Greek" },
+        { id: 'q9', text: "The first and greatest victory is to conquer yourself.", author: "Plato", category: "Odyssey/Greek" },
+        { id: 'q10', text: "Excellence is never an accident; it is a habit.", author: "Aristotle", category: "Odyssey/Greek" },
+        { id: 'q11', text: "Knowing yourself is the beginning of all wisdom.", author: "Aristotle", category: "Odyssey/Greek" },
+        { id: 'q12', text: "We are what we repeatedly do. Excellence, then, is not an act, but a habit.", author: "Will Durant", category: "Odyssey/Greek" },
+
+        // Napoleon / Strategy
+        { id: 'q13', text: "Victory belongs to the most persevering.", author: "Napoleon Bonaparte", category: "Napoleon/Strategy" },
+        { id: 'q14', text: "Impossible is a word to be found only in the dictionary of fools.", author: "Napoleon Bonaparte", category: "Napoleon/Strategy" },
+        { id: 'q15', text: "Take time to deliberate, but when the time for action arrives, stop thinking and go in.", author: "Napoleon Bonaparte", category: "Napoleon/Strategy" },
+        { id: 'q16', text: "Courage isn't having the strength to go on—it is going on when you don't have strength.", author: "Napoleon Bonaparte", category: "Napoleon/Strategy" },
+        { id: 'q17', text: "Victorious warriors win first and then go to war, while defeated warriors go to war first and then seek to win.", author: "Sun Tzu", category: "Napoleon/Strategy" },
+        { id: 'q18', text: "In the midst of chaos, there is also opportunity.", author: "Sun Tzu", category: "Napoleon/Strategy" },
+        { id: 'q19', text: "Know thy self, know thy enemy. A thousand battles, a thousand victories.", author: "Sun Tzu", category: "Napoleon/Strategy" },
+        { id: 'q20', text: "There is nothing outside of yourself that can ever enable you to get better.", author: "Miyamoto Musashi", category: "Napoleon/Strategy" },
+        { id: 'q21', text: "Think lightly of yourself and deeply of the world.", author: "Miyamoto Musashi", category: "Napoleon/Strategy" },
+        { id: 'q22', text: "Give me six hours to chop down a tree and I will spend the first four sharpening the axe.", author: "Abraham Lincoln", category: "Napoleon/Strategy" },
+        { id: 'q23', text: "The best way to predict the future is to create it.", author: "Peter Drucker", category: "Napoleon/Strategy" },
+
+        // Stoics
+        { id: 'q24', text: "You have power over your mind—not outside events. Realize this, and you will find strength.", author: "Marcus Aurelius", category: "Stoics" },
+        { id: 'q25', text: "The impediment to action advances action. What stands in the way becomes the way.", author: "Marcus Aurelius", category: "Stoics" },
+        { id: 'q26', text: "Waste no more time arguing about what a good man should be. Be one.", author: "Marcus Aurelius", category: "Stoics" },
+        { id: 'q27', text: "The happiness of your life depends upon the quality of your thoughts.", author: "Marcus Aurelius", category: "Stoics" },
+        { id: 'q28', text: "If it is not right, do not do it; if it is not true, do not say it.", author: "Marcus Aurelius", category: "Stoics" },
+        { id: 'q29', text: "We suffer more often in imagination than in reality.", author: "Seneca", category: "Stoics" },
+        { id: 'q30', text: "Luck is what happens when preparation meets opportunity.", author: "Seneca", category: "Stoics" },
+        { id: 'q31', text: "Difficulties strengthen the mind, as labor does the body.", author: "Seneca", category: "Stoics" },
+        { id: 'q32', text: "It is not that we have a short time to live, but that we waste a lot of it.", author: "Seneca", category: "Stoics" },
+        { id: 'q33', text: "Begin at once to live, and count each separate day as a separate life.", author: "Seneca", category: "Stoics" },
+        { id: 'q34', text: "First say to yourself what you would be; and then do what you have to do.", author: "Epictetus", category: "Stoics" },
+        { id: 'q35', text: "How long are you going to wait before you demand the best for yourself?", author: "Epictetus", category: "Stoics" },
+        { id: 'q36', text: "No man is free who is not master of himself.", author: "Epictetus", category: "Stoics" },
+        { id: 'q37', text: "Circumstances don't make the man, they only reveal him to himself.", author: "Epictetus", category: "Stoics" },
+
+        // Indian Wisdom
+        { id: 'q38', text: "You have the right to work, but never to the fruit of work.", author: "Bhagavad Gita", category: "Indian Wisdom" },
+        { id: 'q39', text: "The mind acts like an enemy for those who do not control it.", author: "Bhagavad Gita", category: "Indian Wisdom" },
+        { id: 'q40', text: "Man is made by his belief. As he believes, so he is.", author: "Bhagavad Gita", category: "Indian Wisdom" },
+        { id: 'q41', text: "Arise, awake, and stop not until the goal is reached.", author: "Swami Vivekananda", category: "Indian Wisdom" },
+        { id: 'q42', text: "Take up one idea. Make that one idea your life—think of it, dream of it, live on that idea.", author: "Swami Vivekananda", category: "Indian Wisdom" },
+        { id: 'q43', text: "All power is within you; you can do anything and everything.", author: "Swami Vivekananda", category: "Indian Wisdom" },
+        { id: 'q44', text: "Once you start working on something, don't be afraid of failure and don't abandon it.", author: "Chanakya", category: "Indian Wisdom" },
+        { id: 'q45', text: "Education is the best friend. An educated person is respected everywhere.", author: "Chanakya", category: "Indian Wisdom" },
+        { id: 'q46', text: "As soon as the fear approaches near, attack and destroy it.", author: "Chanakya", category: "Indian Wisdom" },
+
+        // Discipline
+        { id: 'q47', text: "Discipline is the bridge between goals and accomplishment.", author: "Jim Rohn", category: "Discipline" },
+        { id: 'q48', text: "The secret of getting ahead is getting started.", author: "Mark Twain", category: "Discipline" },
+        { id: 'q49', text: "Action is the foundational key to all success.", author: "Pablo Picasso", category: "Discipline" },
+        { id: 'q50', text: "Do what you can, with what you have, where you are.", author: "Theodore Roosevelt", category: "Discipline" },
+        { id: 'q51', text: "Nothing in the world can take the place of persistence.", author: "Calvin Coolidge", category: "Discipline" },
+        { id: 'q52', text: "I am the master of my fate, I am the captain of my soul.", author: "William Ernest Henley", category: "Discipline" },
+        { id: 'q53', text: "Energy and persistence conquer all things.", author: "Benjamin Franklin", category: "Discipline" },
+        { id: 'q54', text: "It does not matter how slowly you go as long as you do not stop.", author: "Confucius", category: "Discipline" },
+        { id: 'q55', text: "He who conquers himself is the mightiest warrior.", author: "Confucius", category: "Discipline" },
+        { id: 'q56', text: "Fall seven times and stand up eight.", author: "Japanese Proverb", category: "Discipline" }
+      ];
+
+      /* ================= SAFE STORAGE ================= */
+      var memoryStore = null;
+      function defaultState() {
+        return {
+          slots: JSON.parse(JSON.stringify(DEFAULT_SLOTS)),
+          days: {},
+          customQuotes: [],
+          savedQuoteIds: []
+        };
+      }
+      function loadState() {
+        try {
+          var raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              return Object.assign(defaultState(), parsed);
+            }
+          }
+        } catch (e) {}
+        return memoryStore ? JSON.parse(JSON.stringify(memoryStore)) : defaultState();
+      }
+      function saveState(next) {
+        memoryStore = JSON.parse(JSON.stringify(next));
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch (e) {}
+      }
+
+      /* ================= STATE & DATE HELPERS ================= */
+      var state = loadState();
+      var activeNav = 'today';
+      var chartMode = 'index';
+      var chartTF = '2Y';
+      var chartInstance = null;
+      var activeQuoteCat = 'All';
+      var quoteSearch = '';
+      var editingSlotId = null;
+      var realityStep = 0;
+
+      function formatDateKey(d) {
+        var y = d.getFullYear();
+        var m = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        return y + '-' + m + '-' + day;
+      }
+      function getTodayKey() {
+        return formatDateKey(new Date());
+      }
+      function parseDateKey(k) {
+        var p = k.split('-');
+        return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      }
+      function addDays(k, delta) {
+        var d = parseDateKey(k);
+        d.setDate(d.getDate() + delta);
+        return formatDateKey(d);
+      }
+      function formatPrettyDate(k) {
+        var d = parseDateKey(k);
+        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+      }
+      function formatShortDate(k) {
+        var d = parseDateKey(k);
+        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return d.getDate() + ' ' + months[d.getMonth()];
+      }
+      function dayIndexFromStart(k) {
+        return Math.round((parseDateKey(k) - parseDateKey(LOCKED_START_DATE)) / 86400000);
+      }
+
+      var selectedDate = getTodayKey() < LOCKED_START_DATE ? LOCKED_START_DATE : getTodayKey();
+      var quoteIdx = Math.abs(dayIndexFromStart(selectedDate)) % DEFAULT_QUOTES.length;
+
+      var timers = {};
+      DEFAULT_SLOTS.forEach(function (s) {
+        timers[s.id] = { remaining: 3 * 3600, running: false, interval: null };
+      });
+
+      /* ================= TOAST & WEB AUDIO BEEP ================= */
+      var toastTimer = null;
+      function showToast(msg) {
+        try {
+          var el = document.getElementById('toast');
+          el.textContent = msg;
+          el.style.opacity = '1';
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { el.style.opacity = '0'; }, 2200);
+        } catch (e) {}
+      }
+      function playBeep() {
+        try {
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          var ctx = new AudioCtx();
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(740, ctx.currentTime);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.5);
+        } catch (e) {}
+      }
+
+      /* ================= SCORING & AUTO PENALTY ================= */
+      function getAllQuotes() {
+        return (state.customQuotes || []).concat(DEFAULT_QUOTES);
+      }
+
+      function computeDayStats(dateKey) {
+        var todayKey = getTodayKey();
+        var isPast = dateKey >= LOCKED_START_DATE && dateKey < todayKey;
+        var hasRecord = Object.prototype.hasOwnProperty.call(state.days, dateKey);
+        var dayData = state.days[dateKey] || {};
+        var loggedCount = 0;
+        var rawScore = 0;
+        var distractionPenalty = 0;
+        var missedSlots = 0;
+
+        state.slots.forEach(function (slot) {
+          var entry = dayData[slot.id];
+          if (entry && typeof entry.score === 'number' && entry.score >= 1 && entry.score <= 10) {
+            loggedCount++;
+            rawScore += entry.score;
+            if (entry.distraction && PENALTY_TAGS.indexOf(entry.distraction) !== -1) {
+              distractionPenalty -= 3;
+            }
+          } else {
+            missedSlots++;
+          }
+        });
+
+        var missPenalty = 0;
+        var fullSkip = false;
+        if (isPast || (hasRecord && dateKey !== todayKey)) {
+          if (loggedCount === 0) {
+            missPenalty = -60;
+            fullSkip = true;
+          } else if (missedSlots > 0) {
+            missPenalty = -10 * missedSlots;
+          }
+        }
+
+        var totalPenalty = distractionPenalty + missPenalty;
+        var netScore = rawScore + totalPenalty;
+        return {
+          dateKey: dateKey,
+          loggedCount: loggedCount,
+          missedSlots: missedSlots,
+          rawScore: rawScore,
+          distractionPenalty: distractionPenalty,
+          missPenalty: missPenalty,
+          totalPenalty: totalPenalty,
+          netScore: netScore,
+          fullSkip: fullSkip,
+          isPast: isPast
+        };
+      }
+
+      function buildTimeline() {
+        var tk = getTodayKey();
+        var keys = Object.keys(state.days).filter(function (k) { return k >= LOCKED_START_DATE; }).sort();
+        var end = tk < LOCKED_START_DATE ? LOCKED_START_DATE : tk;
+        if (keys.length > 0 && keys[keys.length - 1] > end) end = keys[keys.length - 1];
+
+        var list = [];
+        var cur = LOCKED_START_DATE;
+        var cumul = BASE_INDEX;
+        var ath = BASE_INDEX;
+        var atl = BASE_INDEX;
+        var maxDD = 0;
+        var streak = 0;
+        var shieldDays = 0;
+        var safety = 0;
+
+        while (cur <= end && safety < 1500) {
+          var st = computeDayStats(cur);
+          cumul += st.netScore;
+          if (cumul > ath) ath = cumul;
+          if (cumul < atl) atl = cumul;
+          var dd = ath - cumul;
+          if (dd > maxDD) maxDD = dd;
+
+          if (st.loggedCount === 4) {
+            streak++;
+            shieldDays++;
+          } else if (st.isPast || st.fullSkip) {
+            streak = 0;
+          }
+
+          list.push(Object.assign({}, st, { indexAfter: cumul }));
+          cur = addDays(cur, 1);
+          safety++;
+        }
+
+        var last7 = list.slice(-7);
+        var ma7 = last7.length ? Math.round(last7.reduce(function (a, b) { return a + b.indexAfter; }, 0) / last7.length) : BASE_INDEX;
+        var actualPace = (cumul - BASE_INDEX) / (list.length || 1);
+
+        return {
+          list: list,
+          currentIndex: cumul,
+          ath: ath,
+          atl: atl,
+          maxDD: maxDD,
+          ma7: ma7,
+          streak: streak,
+          shields: Math.floor(shieldDays / 7),
+          actualPace: actualPace
+        };
+      }
+
+      function getRank(idx) {
+        if (idx >= 3000) return 'Legend';
+        if (idx >= 2000) return 'Stoic Master';
+        if (idx >= 1500) return 'Warrior';
+        if (idx >= 1200) return 'Disciplined';
+        return 'Beginner';
+      }
+
+      function escapeAttr(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      /* ================= RENDERERS ================= */
+      function renderHeaderAndRank(tl) {
+        document.getElementById('headerIdxBadge').textContent = 'IDX ' + tl.currentIndex.toLocaleString();
+        document.getElementById('rankBadge').textContent = getRank(tl.currentIndex);
+        document.getElementById('streakCount').textContent = tl.streak + 'd';
+        document.getElementById('shieldCount').textContent = tl.shields + (tl.shields === 1 ? ' Shield' : ' Shields');
+      }
+
+      function renderTodayTab() {
+        var isLocked = selectedDate <= LOCKED_START_DATE;
+        document.getElementById('prevDayBtn').disabled = isLocked;
+        document.getElementById('selectedDateLabel').textContent = formatPrettyDate(selectedDate);
+
+        var st = computeDayStats(selectedDate);
+        var subText = (isLocked ? 'Start Day • ' : (selectedDate === getTodayKey() ? 'Today • ' : '')) + st.loggedCount + '/4 Logged';
+        if (st.fullSkip) subText = 'Full Skip (-60)';
+        else if (st.missPenalty < 0) subText += ' • Missed (' + st.missPenalty + ')';
+        document.getElementById('selectedDateSub').textContent = subText;
+
+        document.getElementById('dayRawScore').textContent = st.rawScore + '/40';
+        document.getElementById('dayPenaltyScore').textContent = st.totalPenalty;
+        document.getElementById('dayNetScore').textContent = (st.netScore >= 0 ? '+' : '') + st.netScore;
+
+        var dayData = state.days[selectedDate] || {};
+        document.getElementById('slotsContainer').innerHTML = state.slots.map(function (slot) {
+          var entry = dayData[slot.id] || { score: null, note: '', distraction: 'None' };
+          var hasScore = typeof entry.score === 'number' && entry.score >= 1 && entry.score <= 10;
+          var hasPen = entry.distraction && PENALTY_TAGS.indexOf(entry.distraction) !== -1;
+          var netSlot = hasScore ? (entry.score + (hasPen ? -3 : 0)) : null;
+
+          var badge = hasScore
+            ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ' + (hasPen ? 'bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]' : 'bg-[#e8f1fd] text-[#2563eb]') + '">'
+              + (hasPen ? 'Net: ' + netSlot + '/10 (-3)' : 'Score: ' + entry.score + '/10') + '</span>'
+            : '<span class="px-2.5 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] text-[10px] font-bold">Not logged</span>';
+
+          var btns = '';
+          for (var n = 1; n <= 10; n++) {
+            btns += '<button type="button" data-slot="' + slot.id + '" data-score="' + n + '" class="score-btn ' + (entry.score === n ? 'active' : '') + '">' + n + '</button>';
+          }
+
+          var chips = ALL_TAGS.map(function (tag) {
+            var isPen = PENALTY_TAGS.indexOf(tag) !== -1;
+            var active = (entry.distraction || 'None') === tag;
+            return '<button type="button" data-slot="' + slot.id + '" data-tag="' + tag + '" class="chip-btn ' + (isPen ? 'penalty ' : '') + (active ? 'active' : '') + '">'
+              + tag + (isPen ? ' (-3)' : '') + '</button>';
+          }).join('');
+
+          var tm = timers[slot.id];
+          var hh = String(Math.floor(tm.remaining / 3600)).padStart(2, '0');
+          var mm = String(Math.floor((tm.remaining % 3600) / 60)).padStart(2, '0');
+          var ss = String(tm.remaining % 60).padStart(2, '0');
+
+          return '<div class="rd-card p-3.5 space-y-2.5">'
+            + '<div class="flex items-start justify-between gap-2">'
+            + '  <div class="min-w-0">'
+            + '    <div class="flex items-center gap-1.5">'
+            + '      <h3 class="text-sm font-extrabold text-[#0f172a] truncate">' + slot.name + '</h3>'
+            + '      <button type="button" data-edit-slot="' + slot.id + '" class="px-1.5 py-0.5 rounded bg-[#f1f6fc] hover:bg-[#e0ecfc] text-[10px] font-bold text-[#2563eb] cursor-pointer">Edit</button>'
+            + '    </div>'
+            + '    <div class="text-[11px] font-semibold text-[#64748b]">' + slot.time + '</div>'
+            + '  </div>'
+            + '  <div class="shrink-0">' + badge + '</div>'
+            + '</div>'
+            + '<div class="grid grid-cols-10 gap-1">' + btns + '</div>'
+            + '<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">' + chips + '</div>'
+            + '<input type="text" data-note-slot="' + slot.id + '" value="' + escapeAttr(entry.note || '') + '" placeholder="Quick note (e.g., 30 PYQs, chapter done)..." class="w-full rounded-xl bg-[#f4f8fd] border border-[#dbe6f4] px-3 py-2 text-xs text-[#0f172a] outline-none focus:border-[#2563eb]" />'
+            + '<div class="flex items-center justify-between gap-2 pt-1 border-t border-[#eef4fb]">'
+            + '  <div class="flex items-center gap-2">'
+            + '    <span id="timer-display-' + slot.id + '" class="font-mono text-xs font-extrabold text-[#0f172a] bg-[#f4f8fd] px-2.5 py-1 rounded-lg border border-[#dbe6f4]">' + hh + ':' + mm + ':' + ss + '</span>'
+            + '    <span class="text-[10px] font-semibold text-[#64748b]">3-Hr Timer</span>'
+            + '  </div>'
+            + '  <div class="flex items-center gap-1.5">'
+            + '    <button type="button" data-timer-toggle="' + slot.id + '" class="px-3 py-1 rounded-lg bg-[#2563eb] text-white text-[11px] font-bold cursor-pointer">' + (tm.running ? 'Pause' : 'Start') + '</button>'
+            + '    <button type="button" data-timer-reset="' + slot.id + '" class="px-2.5 py-1 rounded-lg bg-[#f1f5f9] text-[#334155] text-[11px] font-bold cursor-pointer">Reset</button>'
+            + '  </div>'
+            + '</div>'
+            + '</div>';
+        }).join('');
+      }
+
+      function renderIndexTab(tl) {
+        var delta = tl.currentIndex - BASE_INDEX;
+        var pct = ((delta / BASE_INDEX) * 100).toFixed(2);
+        document.getElementById('statIndexValue').textContent = tl.currentIndex.toLocaleString();
+        var deltaEl = document.getElementById('statIndexDelta');
+        deltaEl.textContent = (delta >= 0 ? '+' : '') + delta.toLocaleString() + ' (' + (delta >= 0 ? '+' : '') + pct + '%)';
+        deltaEl.className = 'text-xs font-extrabold ' + (delta >= 0 ? 'text-[#2563eb]' : 'text-[#dc2626]');
+
+        var trend = document.getElementById('statTrendPill');
+        trend.textContent = delta >= 0 ? 'BULLISH' : 'BEARISH';
+        trend.className = delta >= 0
+          ? 'px-2.5 py-1 rounded-full bg-[#e8f1fd] text-[#2563eb] text-[10px] font-black uppercase tracking-wider'
+          : 'px-2.5 py-1 rounded-full bg-[#fef2f2] text-[#dc2626] text-[10px] font-black uppercase tracking-wider';
+
+        document.getElementById('statATH').textContent = tl.ath.toLocaleString();
+        document.getElementById('statATL').textContent = tl.atl.toLocaleString();
+        document.getElementById('statMaxDD').textContent = '-' + tl.maxDD.toLocaleString();
+        document.getElementById('stat7DMA').textContent = tl.ma7.toLocaleString();
+
+        var projCurr = Math.round(BASE_INDEX + tl.actualPace * PROJ_DAYS);
+        var projIdeal = BASE_INDEX + IDEAL_DAILY_PACE * PROJ_DAYS;
+        document.getElementById('projCurrentVal').textContent = projCurr.toLocaleString();
+        document.getElementById('projCurrentPace').textContent = 'Pace: ' + (tl.actualPace >= 0 ? '+' : '') + tl.actualPace.toFixed(1) + '/day';
+        document.getElementById('projTargetVal').textContent = projIdeal.toLocaleString();
+
+        renderChart(tl);
+        renderHeatmap(tl);
+      }
+
+      function filterTF(list, tf) {
+        if (tf === '7D') return list.slice(-7);
+        if (tf === '1M') return list.slice(-30);
+        if (tf === '3M') return list.slice(-90);
+        if (tf === '6M') return list.slice(-180);
+        if (tf === '1Y') return list.slice(-365);
+        return list;
+      }
+
+      function renderChart(tl) {
+        var canvas = document.getElementById('mainChart');
+        if (!canvas || typeof Chart === 'undefined') return;
+        if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+        var ctx = canvas.getContext('2d');
+        var titleEl = document.getElementById('chartCardTitle');
+        var legendEl = document.getElementById('chartLegendPills');
+        var forecastGrid = document.getElementById('forecastSummaryGrid');
+
+        if (chartMode === 'index') {
+          forecastGrid.classList.remove('hidden');
+          if (chartTF === '2Y') {
+            titleEl.textContent = '2-Year Forecast (730 Days)';
+            legendEl.innerHTML = '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Current Pace</span>'
+              + '<span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb]">8/10 Target</span>';
+            var labels = [], actualS = [], currS = [], idealS = [];
+            for (var d = 0; d <= PROJ_DAYS; d += 30) {
+              labels.push(formatShortDate(addDays(LOCKED_START_DATE, d)));
+              idealS.push(Math.round(BASE_INDEX + IDEAL_DAILY_PACE * d));
+              currS.push(Math.round(BASE_INDEX + tl.actualPace * d));
+              actualS.push(d < tl.list.length ? tl.list[d].indexAfter : null);
+            }
+            if (tl.list.length > 0) actualS[0] = BASE_INDEX;
+            chartInstance = new Chart(ctx, {
+              type: 'line',
+              data: {
+                labels: labels,
+                datasets: [
+                  { label: 'Actual', data: actualS, borderColor: '#2563eb', borderWidth: 2.5, tension: 0.25, pointRadius: 3, fill: false },
+                  { label: '2Y Current Pace', data: currS, borderColor: '#d97706', borderDash: [5, 5], borderWidth: 2, pointRadius: 0, fill: false },
+                  { label: '2Y 8/10 Target', data: idealS, borderColor: '#2563eb', borderDash: [4, 4], borderWidth: 2, pointRadius: 0, fill: false }
+                ]
+              },
+              options: {
+                responsive: true, maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 10 } },
+                scales: {
+                  x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#64748b', maxTicksLimit: 7 } },
+                  y: { grid: { color: '#e8f0fa' }, ticks: { font: { size: 10 }, color: '#64748b' } }
+                }
+              }
+            });
+          } else {
+            titleEl.textContent = 'Cumulative Index (' + chartTF + ')';
+            legendEl.innerHTML = '<span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb]">Cumulative</span>';
+            var sub = filterTF(tl.list, chartTF);
+            chartInstance = new Chart(ctx, {
+              type: 'line',
+              data: {
+                labels: sub.map(function (x) { return formatShortDate(x.dateKey); }),
+                datasets: [{ label: 'Index', data: sub.map(function (x) { return x.indexAfter; }), borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,0.14)', borderWidth: 2.5, tension: 0.3, fill: true, pointRadius: 3 }]
+              },
+              options: {
+                responsive: true, maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 10 } },
+                scales: {
+                  x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#64748b', maxTicksLimit: 8 } },
+                  y: { grid: { color: '#e8f0fa' }, ticks: { font: { size: 10 }, color: '#64748b' } }
+                }
+              }
+            });
+          }
+        } else if (chartMode === 'daily') {
+          forecastGrid.classList.add('hidden');
+          titleEl.textContent = 'Daily Net Score (Out of 40 Max)';
+          legendEl.innerHTML = '<span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb]">Positive Bar</span><span class="px-2 py-0.5 rounded-full bg-[#fef2f2] text-[#dc2626]">Penalty</span>';
+          var dSub = filterTF(tl.list, chartTF === '2Y' ? '1M' : chartTF);
+          chartInstance = new Chart(ctx, {
+            data: {
+              labels: dSub.map(function (x) { return formatShortDate(x.dateKey); }),
+              datasets: [
+                {
+                  type: 'bar', label: 'Daily Net Bar',
+                  data: dSub.map(function (x) { return x.netScore; }),
+                  backgroundColor: dSub.map(function (x) { return x.netScore < 0 ? '#dc2626' : (x.netScore >= 32 ? '#1d4ed8' : '#60a5fa'); }),
+                  borderRadius: 6, barPercentage: 0.72
+                },
+                {
+                  type: 'line', label: 'Net Trend Line',
+                  data: dSub.map(function (x) { return x.netScore; }),
+                  borderColor: '#0f172a', borderWidth: 2, tension: 0.3, pointRadius: 2.5, fill: false
+                }
+              ]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 10 } },
+              scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#64748b', maxTicksLimit: 8 } },
+                y: { grid: { color: '#e8f0fa' }, suggestedMax: 40, ticks: { font: { size: 10 }, color: '#64748b' } }
+              }
+            }
+          });
+        } else {
+          forecastGrid.classList.add('hidden');
+          titleEl.textContent = 'Slot Averages (Net / 10)';
+          legendEl.innerHTML = '<span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb]">Slots 1–4</span>';
+          var sums = [0, 0, 0, 0], counts = [0, 0, 0, 0];
+          tl.list.forEach(function (item) {
+            var dData = state.days[item.dateKey] || {};
+            state.slots.forEach(function (s, idx) {
+              var e = dData[s.id];
+              if (e && typeof e.score === 'number') {
+                var pen = (e.distraction && PENALTY_TAGS.indexOf(e.distraction) !== -1) ? -3 : 0;
+                sums[idx] += Math.max(0, e.score + pen);
+                counts[idx]++;
+              }
+            });
+          });
+          var avgs = sums.map(function (sum, i) { return counts[i] ? Number((sum / counts[i]).toFixed(1)) : 0; });
+          chartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: ['Slot 1', 'Slot 2', 'Slot 3', 'Slot 4'],
+              datasets: [{ label: 'Avg Net', data: avgs, backgroundColor: ['#2563eb', '#0284c7', '#4f46e5', '#0d9488'], borderRadius: 10, barPercentage: 0.55 }]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false,
+              plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 10 } },
+              scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 11, weight: 'bold' }, color: '#334155' } },
+                y: { beginAtZero: true, max: 10, grid: { color: '#e8f0fa' }, ticks: { font: { size: 10 }, color: '#64748b' } }
+              }
+            }
+          });
+        }
+      }
+
+      function renderHeatmap(tl) {
+        var grid = document.getElementById('heatmapGrid');
+        if (!grid) return;
+        var html = [];
+        for (var i = 0; i < 30; i++) {
+          var k = addDays(LOCKED_START_DATE, i);
+          var match = tl.list.find(function (x) { return x.dateKey === k; });
+          var net = match ? match.netScore : null;
+          var cls = 'bg-[#e8f0fa] text-[#64748b]';
+          if (match) {
+            if (match.fullSkip || net < 0) cls = 'bg-[#dc2626] text-white';
+            else if (net >= 32) cls = 'bg-[#1d4ed8] text-white';
+            else if (net >= 20) cls = 'bg-[#60a5fa] text-white';
+            else if (net > 0) cls = 'bg-amber-300 text-amber-950';
+          }
+          html.push('<button type="button" data-jump-date="' + k + '" title="' + formatPrettyDate(k) + '" class="aspect-square rounded-lg text-[10px] font-extrabold flex items-center justify-center cursor-pointer ' + cls + '">' + parseDateKey(k).getDate() + '</button>');
+        }
+        grid.innerHTML = html.join('');
+      }
+
+      function renderQuotesTab() {
+        var all = getAllQuotes();
+        var bq = all[quoteIdx % all.length];
+        document.getElementById('bannerQuoteText').textContent = '"' + bq.text + '"';
+        document.getElementById('bannerQuoteAuthor').textContent = '— ' + bq.author + ' • ' + bq.category;
+
+        document.getElementById('quoteCategoryChips').innerHTML = QUOTE_CATEGORIES.map(function (c) {
+          return '<button type="button" data-qcat="' + c + '" class="chip-btn ' + (activeQuoteCat === c ? 'active' : '') + '">' + c + '</button>';
+        }).join('');
+
+        var saved = state.savedQuoteIds || [];
+        var s = quoteSearch.trim().toLowerCase();
+        var filtered = all.filter(function (q) {
+          var catOk = activeQuoteCat === 'All'
+            ? true
+            : (activeQuoteCat === '★ Saved' ? saved.indexOf(q.id) !== -1 : q.category === activeQuoteCat);
+          var searchOk = !s || q.text.toLowerCase().indexOf(s) !== -1 || q.author.toLowerCase().indexOf(s) !== -1 || q.category.toLowerCase().indexOf(s) !== -1;
+          return catOk && searchOk;
+        });
+
+        document.getElementById('quotesFilteredCount').textContent = 'Showing ' + filtered.length + ' of ' + all.length + ' quotes';
+        document.getElementById('quotesList').innerHTML = filtered.length
+          ? filtered.map(function (q) {
+              var isSaved = saved.indexOf(q.id) !== -1;
+              return '<div class="rd-card p-3.5 flex items-start justify-between gap-3">'
+                + '<div class="space-y-2 min-w-0">'
+                + '  <p class="text-xs sm:text-sm font-semibold text-[#0f172a] leading-relaxed">&ldquo;' + q.text + '&rdquo;</p>'
+                + '  <div class="flex items-center gap-2 flex-wrap">'
+                + '    <span class="text-[11px] font-extrabold text-[#b45309]">&mdash; ' + q.author + '</span>'
+                + '    <span class="px-2 py-0.5 rounded-full bg-[#eef4fb] text-[#475569] text-[10px] font-bold">' + q.category + '</span>'
+                + '  </div>'
+                + '</div>'
+                + '<button type="button" data-bookmark="' + q.id + '" class="w-9 h-9 rounded-full border ' + (isSaved ? 'bg-[#fef3c7] border-[#f59e0b] text-[#b45309]' : 'bg-[#f8fafc] border-[#dbe6f4] text-[#64748b]') + ' flex items-center justify-center shrink-0 cursor-pointer" title="Save Quote">'
+                + (isSaved ? '&#9733;' : '&#9734;')
+                + '</button>'
+                + '</div>';
+            }).join('')
+          : '<div class="rd-card p-6 text-center text-xs font-semibold text-[#64748b]">No matching quotes found.</div>';
+      }
+
+      function renderHistoryTab(tl) {
+        document.getElementById('historyCountBadge').textContent = tl.list.length + ' days';
+        var rev = tl.list.slice().reverse();
+        document.getElementById('historyList').innerHTML = rev.length
+          ? rev.map(function (item) {
+              var badge = item.fullSkip
+                ? '<span class="px-2 py-0.5 rounded-full bg-[#fef2f2] text-[#dc2626] text-[10px] font-black">Full Skip (-60)</span>'
+                : (item.missPenalty < 0
+                    ? '<span class="px-2 py-0.5 rounded-full bg-[#fef2f2] text-[#dc2626] text-[10px] font-bold">' + item.missedSlots + ' Missed (' + item.missPenalty + ')</span>'
+                    : '<span class="px-2 py-0.5 rounded-full bg-[#e8f1fd] text-[#2563eb] text-[10px] font-bold">' + item.loggedCount + '/4 Slots</span>');
+              return '<button type="button" data-jump-date="' + item.dateKey + '" class="w-full text-left p-3 rounded-xl bg-[#f4f8fd] hover:bg-[#e8f1fd] border border-[#dbe6f4] flex items-center justify-between gap-2 cursor-pointer">'
+                + '<div>'
+                + '  <div class="text-xs font-extrabold text-[#0f172a]">' + formatPrettyDate(item.dateKey) + '</div>'
+                + '  <div class="flex items-center gap-1.5 mt-1">' + badge
+                + (item.distractionPenalty < 0 ? '<span class="text-[10px] font-bold text-[#dc2626]">Distraction (' + item.distractionPenalty + ')</span>' : '')
+                + '  </div>'
+                + '</div>'
+                + '<div class="text-right">'
+                + '  <div class="text-sm font-black ' + (item.netScore < 0 ? 'text-[#dc2626]' : 'text-[#2563eb]') + '">' + (item.netScore >= 0 ? '+' : '') + item.netScore + '</div>'
+                + '  <div class="text-[10px] font-semibold text-[#64748b]">IDX ' + item.indexAfter.toLocaleString() + '</div>'
+                + '</div>'
+                + '</button>';
+            }).join('')
+          : '<div class="text-xs text-[#64748b] text-center py-6">No history yet.</div>';
+      }
+
+      function renderAll() {
+        var tl = buildTimeline();
+        renderHeaderAndRank(tl);
+        renderTodayTab();
+        if (activeNav === 'index') renderIndexTab(tl);
+        renderQuotesTab();
+        renderHistoryTab(tl);
+      }
+
+      /* ================= NAVIGATION ================= */
+      function switchNav(nav) {
+        activeNav = nav;
+        ['today', 'index', 'quotes', 'history'].forEach(function (t) {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== nav);
+        });
+        document.querySelectorAll('[data-nav]').forEach(function (btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-nav') === nav);
+        });
+        if (nav === 'index') setTimeout(function () { renderIndexTab(buildTimeline()); }, 30);
+      }
+      document.querySelectorAll('[data-nav]').forEach(function (btn) {
+        btn.addEventListener('click', function () { switchNav(btn.getAttribute('data-nav')); });
+      });
+
+      /* ================= DATE NAVIGATION ================= */
+      document.getElementById('prevDayBtn').addEventListener('click', function () {
+        if (selectedDate <= LOCKED_START_DATE) return;
+        selectedDate = addDays(selectedDate, -1);
+        quoteIdx = Math.abs(dayIndexFromStart(selectedDate)) % getAllQuotes().length;
+        renderAll();
+      });
+      document.getElementById('nextDayBtn').addEventListener('click', function () {
+        selectedDate = addDays(selectedDate, 1);
+        quoteIdx = Math.abs(dayIndexFromStart(selectedDate)) % getAllQuotes().length;
+        renderAll();
+      });
+
+      /* ================= SLOT INTERACTIONS ================= */
+      document.getElementById('slotsContainer').addEventListener('click', function (e) {
+        var sBtn = e.target.closest('[data-score]');
+        if (sBtn) {
+          var sid = sBtn.getAttribute('data-slot');
+          var val = Number(sBtn.getAttribute('data-score'));
+          if (!state.days[selectedDate]) state.days[selectedDate] = {};
+          if (!state.days[selectedDate][sid]) state.days[selectedDate][sid] = { score: val, note: '', distraction: 'None' };
+          else state.days[selectedDate][sid].score = (state.days[selectedDate][sid].score === val ? null : val);
+          saveState(state);
+          renderAll();
+          return;
+        }
+        var tBtn = e.target.closest('[data-tag]');
+        if (tBtn) {
+          var sid2 = tBtn.getAttribute('data-slot');
+          var tag = tBtn.getAttribute('data-tag');
+          if (!state.days[selectedDate]) state.days[selectedDate] = {};
+          if (!state.days[selectedDate][sid2]) state.days[selectedDate][sid2] = { score: null, note: '', distraction: tag };
+          else state.days[selectedDate][sid2].distraction = tag;
+          saveState(state);
+          renderAll();
+          if (PENALTY_TAGS.indexOf(tag) !== -1) showToast(tag + ' selected: -3 penalty');
+          return;
+        }
+        var eBtn = e.target.closest('[data-edit-slot]');
+        if (eBtn) {
+          editingSlotId = eBtn.getAttribute('data-edit-slot');
+          var slotObj = state.slots.find(function (s) { return s.id === editingSlotId; });
+          if (slotObj) {
+            document.getElementById('editSlotNameInput').value = slotObj.name;
+            document.getElementById('editSlotTimeInput').value = slotObj.time;
+            document.getElementById('editSlotModal').classList.remove('hidden');
+          }
+          return;
+        }
+        var ttBtn = e.target.closest('[data-timer-toggle]');
+        if (ttBtn) {
+          var tid = ttBtn.getAttribute('data-timer-toggle');
+          var tm = timers[tid];
+          if (tm.running) {
+            clearInterval(tm.interval);
+            tm.running = false;
+          } else {
+            tm.running = true;
+            tm.interval = setInterval(function () {
+              if (tm.remaining > 0) {
+                tm.remaining--;
+                var el = document.getElementById('timer-display-' + tid);
+                if (el) {
+                  el.textContent = String(Math.floor(tm.remaining / 3600)).padStart(2, '0') + ':'
+                    + String(Math.floor((tm.remaining % 3600) / 60)).padStart(2, '0') + ':'
+                    + String(tm.remaining % 60).padStart(2, '0');
+                }
+              } else {
+                clearInterval(tm.interval);
+                tm.running = false;
+                playBeep();
+                showToast('3-Hour block complete!');
+                renderTodayTab();
+              }
+            }, 1000);
+          }
+          renderTodayTab();
+          return;
+        }
+        var trBtn = e.target.closest('[data-timer-reset]');
+        if (trBtn) {
+          var rid = trBtn.getAttribute('data-timer-reset');
+          if (timers[rid].interval) clearInterval(timers[rid].interval);
+          timers[rid].running = false;
+          timers[rid].remaining = 3 * 3600;
+          renderTodayTab();
+        }
+      });
+
+      document.getElementById('slotsContainer').addEventListener('input', function (e) {
+        var inp = e.target.closest('[data-note-slot]');
+        if (!inp) return;
+        var sid = inp.getAttribute('data-note-slot');
+        if (!state.days[selectedDate]) state.days[selectedDate] = {};
+        if (!state.days[selectedDate][sid]) state.days[selectedDate][sid] = { score: null, note: '', distraction: 'None' };
+        state.days[selectedDate][sid].note = inp.value;
+        saveState(state);
+      });
+
+      /* ================= EDIT SLOT MODAL ================= */
+      document.getElementById('cancelEditSlotBtn').addEventListener('click', function () {
+        document.getElementById('editSlotModal').classList.add('hidden');
+      });
+      document.getElementById('saveEditSlotBtn').addEventListener('click', function () {
+        var name = document.getElementById('editSlotNameInput').value.trim();
+        var time = document.getElementById('editSlotTimeInput').value.trim();
+        var slotObj = state.slots.find(function (s) { return s.id === editingSlotId; });
+        if (slotObj && name) {
+          slotObj.name = name;
+          slotObj.time = time || slotObj.time;
+          saveState(state);
+          renderAll();
+          showToast('Slot updated!');
+        }
+        document.getElementById('editSlotModal').classList.add('hidden');
+      });
+
+      /* ================= CHART CONTROLS ================= */
+      document.querySelectorAll('[data-chart-mode]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          chartMode = btn.getAttribute('data-chart-mode');
+          document.querySelectorAll('[data-chart-mode]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-chart-mode') === chartMode);
+          });
+          renderIndexTab(buildTimeline());
+        });
+      });
+      document.querySelectorAll('[data-tf]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          chartTF = btn.getAttribute('data-tf');
+          document.querySelectorAll('[data-tf]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-tf') === chartTF);
+          });
+          renderIndexTab(buildTimeline());
+        });
+      });
+
+      /* ================= JUMP TO DATE ================= */
+      document.body.addEventListener('click', function (e) {
+        var jb = e.target.closest('[data-jump-date]');
+        if (!jb) return;
+        selectedDate = jb.getAttribute('data-jump-date');
+        switchNav('today');
+        renderAll();
+      });
+
+      /* ================= QUOTES EVENTS ================= */
+      document.getElementById('bannerNextQuoteBtn').addEventListener('click', function () {
+        quoteIdx = (quoteIdx + 1) % getAllQuotes().length;
+        renderQuotesTab();
+      });
+      document.getElementById('randomQuoteBtn').addEventListener('click', function () {
+        quoteIdx = Math.floor(Math.random() * getAllQuotes().length);
+        renderQuotesTab();
+        showToast('Updated daily banner quote!');
+      });
+      document.getElementById('quoteSearchInput').addEventListener('input', function (e) {
+        quoteSearch = e.target.value || '';
+        renderQuotesTab();
+      });
+      document.getElementById('quoteCategoryChips').addEventListener('click', function (e) {
+        var cb = e.target.closest('[data-qcat]');
+        if (!cb) return;
+        activeQuoteCat = cb.getAttribute('data-qcat');
+        renderQuotesTab();
+      });
+      document.getElementById('quotesList').addEventListener('click', function (e) {
+        var bm = e.target.closest('[data-bookmark]');
+        if (!bm) return;
+        var id = bm.getAttribute('data-bookmark');
+        if (!state.savedQuoteIds) state.savedQuoteIds = [];
+        var idx = state.savedQuoteIds.indexOf(id);
+        if (idx === -1) {
+          state.savedQuoteIds.push(id);
+          showToast('Saved to ★ Saved');
+        } else {
+          state.savedQuoteIds.splice(idx, 1);
+          showToast('Removed from Saved');
+        }
+        saveState(state);
+        renderQuotesTab();
+      });
+      document.getElementById('addQuoteBtn').addEventListener('click', function () {
+        var text = document.getElementById('customQuoteInput').value.trim();
+        var author = document.getElementById('customAuthorInput').value.trim() || 'Personal';
+        if (!text) return;
+        if (!state.customQuotes) state.customQuotes = [];
+        state.customQuotes.unshift({ id: 'c_' + Date.now(), text: text, author: author, category: 'Discipline' });
+        document.getElementById('customQuoteInput').value = '';
+        document.getElementById('customAuthorInput').value = '';
+        quoteIdx = 0;
+        saveState(state);
+        renderQuotesTab();
+        showToast('Custom quote added!');
+      });
+
+      /* ================= DEMO DATA (30 DAYS: 2026-12-19 TO 2027-01-17) ================= */
+      document.getElementById('loadDemoBtn').addEventListener('click', function () {
+        state.days = {};
+        for (var i = 0; i < 30; i++) {
+          var k = addDays(LOCKED_START_DATE, i);
+          if (i === 9 || i === 22) {
+            state.days[k] = {}; // Full skip (-60)
+            continue;
+          }
+          if (i === 4 || i === 14 || i === 26) {
+            state.days[k] = {
+              slot1: { score: 8, note: 'Morning revision', distraction: 'None' },
+              slot2: { score: 7, note: 'Core PYQs', distraction: i === 14 ? 'YouTube' : 'None' },
+              slot3: { score: 6, note: 'Afternoon practice', distraction: 'Overthinking' }
+            };
+            continue;
+          }
+          var base = (i % 3 !== 1) ? 8 : 6;
+          state.days[k] = {
+            slot1: { score: Math.min(10, base + (i % 3)), note: 'Deep focus session', distraction: 'None' },
+            slot2: { score: Math.min(10, base + ((i + 1) % 2)), note: 'Syllabus + PYQs', distraction: i % 5 === 2 ? 'YouTube' : 'None' },
+            slot3: { score: Math.max(5, base - (i % 2)), note: 'Afternoon block', distraction: i % 7 === 3 ? 'Twitter/X' : 'None' },
+            slot4: { score: Math.min(10, base + ((i + 2) % 3)), note: 'Evening revision', distraction: i % 6 === 4 ? 'Overthinking' : 'None' }
+          };
+        }
+        selectedDate = LOCKED_START_DATE;
+        saveState(state);
+        renderAll();
+        showToast('30 forward demo days loaded!');
+      });
+
+      /* ================= EXPORT / IMPORT / COPY APP CODE ================= */
+      document.getElementById('exportJsonBtn').addEventListener('click', function () {
+        try {
+          var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = 'reshape-ur-destiny-backup-' + getTodayKey() + '.json';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('JSON backup exported!');
+        } catch (e) {
+          showToast('Export blocked by iframe sandbox.');
+        }
+      });
+
+      document.getElementById('importJsonInput').addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          try {
+            var parsed = JSON.parse(ev.target.result);
+            if (parsed && typeof parsed === 'object' && parsed.days) {
+              state = Object.assign(defaultState(), parsed);
+              saveState(state);
+              renderAll();
+              showToast('Backup restored!');
+            } else {
+              showToast('Invalid JSON file.');
+            }
+          } catch (err) {
+            showToast('Could not read JSON file.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('copyCodeBtn').addEventListener('click', function () {
+        var fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        document.getElementById('copyCodeTextarea').value = fullHtml;
+        document.getElementById('copyCodeModal').classList.remove('hidden');
+      });
+      document.getElementById('closeCopyCodeBtn').addEventListener('click', function () {
+        document.getElementById('copyCodeModal').classList.add('hidden');
+      });
+      document.getElementById('selectCopyCodeBtn').addEventListener('click', function () {
+        var ta = document.getElementById('copyCodeTextarea');
+        ta.focus();
+        ta.select();
+        try {
+          var ok = document.execCommand('copy');
+          showToast(ok ? 'Full HTML code copied!' : 'Selected — press Ctrl+C to copy.');
+        } catch (e) {
+          showToast('Selected — press Ctrl+C to copy.');
+        }
+      });
+
+      /* ================= 3-STEP REALITY CHECK RESET MODAL ================= */
+      var REALITY_STEPS = [
+        {
+          badge: 'REALITY CHECK 1/3 • YOUR WIFE',
+          title: 'Your Future With Your Wife',
+          body: "One day you will look into your wife's eyes knowing you traded her peace, security, and pride for 10-minute dopamine distractions.",
+          sub: 'Read that again. Cheap scrolling today becomes quiet regret at your own dinner table.',
+          btn: 'OK (1/3) — Next Reality Check'
+        },
+        {
+          badge: 'REALITY CHECK 2/3 • YOUR MOTHER',
+          title: "Your Mother's Sacrifices",
+          body: 'Your mother quietly sacrificed her own comfort hoping to see you stand tall—do not make her spend her later years watching you stay stuck in excuses.',
+          sub: 'Every unlogged 3-hour slot is a promise broken to the woman who believed in you first.',
+          btn: 'OK (2/3) — Next Reality Check'
+        },
+        {
+          badge: 'REALITY CHECK 3/3 • YOUR DREAMS',
+          title: 'Your Own Dreams Dying Slowly',
+          body: 'Five years from now, the person who lived your dream life will be someone who simply refused to quit during these exact 3-hour blocks.',
+          sub: 'Only click OK if you accept walking away from the man you promised to become.',
+          btn: 'OK (3/3) — Proceed'
+        }
+      ];
+
+      function renderRealityStep() {
+        var step = REALITY_STEPS[realityStep];
+        document.getElementById('realityBadge').textContent = step.badge;
+        document.getElementById('realityTitle').textContent = step.title;
+        document.getElementById('realityBody').textContent = step.body;
+        document.getElementById('realitySub').textContent = step.sub;
+        document.getElementById('realityProceedBtn').textContent = step.btn;
+        var dots = document.getElementById('realityDots').children;
+        for (var i = 0; i < 3; i++) {
+          dots[i].className = 'w-2.5 h-2.5 rounded-full ' + (i <= realityStep ? 'bg-[#dc2626]' : 'bg-[#d6ccb0]');
+        }
+      }
+
+      document.getElementById('openResetBtn').addEventListener('click', function () {
+        realityStep = 0;
+        renderRealityStep();
+        document.getElementById('realityModal').classList.remove('hidden');
+      });
+      document.getElementById('realityCancelBtn').addEventListener('click', function () {
+        document.getElementById('realityModal').classList.add('hidden');
+        showToast('Good decision. Your data is safe.');
+      });
+      document.getElementById('realityProceedBtn').addEventListener('click', function () {
+        if (realityStep < 2) {
+          realityStep++;
+          renderRealityStep();
+          return;
+        }
+        state = defaultState();
+        selectedDate = LOCKED_START_DATE;
+        saveState(state);
+        document.getElementById('realityModal').classList.add('hidden');
+        renderAll();
+        showToast('All data has been reset.');
+      });
+
+      /* ================= INIT ================= */
+      window.addEventListener('load', renderAll);
+      renderAll();
+    })();
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
